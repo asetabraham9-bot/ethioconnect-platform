@@ -1,0 +1,1444 @@
+openapi: 3.1.0
+info:
+  title: EthioConnect API
+  version: 1.0.0
+  summary: REST API for the EthioConnect training and event management platform.
+  description: |
+    Initial API contract for EthioConnect. The API is implemented as a modular
+    monolith and exposes versioned REST endpoints under /api/v1.
+
+    Business rules are authoritative. In particular:
+    - Only verified organizations may publish events.
+    - Paid registrations are confirmed only after server-side payment verification.
+    - Capacity must be protected transactionally.
+    - Manual-approval requests do not consume confirmed capacity until approved.
+    - A confirmed registration receives one QR ticket.
+    - Event attendance is checked in once per ticket.
+    - Platform administrators inspect platform resources and decide organization
+      verification applications; they do not edit organization events or payments.
+  contact:
+    name: EthioConnect API Team
+servers:
+  - url: https://api.example.com/api/v1
+    description: Production placeholder. Replace with the deployed API origin.
+  - url: http://localhost:5000/api/v1
+    description: Local development server
+tags:
+  - name: Authentication
+  - name: Users
+  - name: Organizations
+  - name: Verification
+  - name: Events
+  - name: Registrations
+  - name: Tickets and Attendance
+  - name: Payments
+  - name: Announcements
+  - name: Notifications
+  - name: Administration
+  - name: AI
+security:
+  - cookieAuth: []
+paths:
+  /auth/register:
+    post:
+      tags: [Authentication]
+      summary: Register a participant account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ParticipantRegistrationInput'
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /auth/register/organization:
+    post:
+      tags: [Authentication]
+      summary: Register an organization and its initial owner account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationRegistrationInput'
+      responses:
+        '201':
+          description: Organization registration submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /auth/login:
+    post:
+      tags: [Authentication]
+      summary: Authenticate with email and password
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password, minLength: 8 }
+      responses:
+        '200':
+          description: Authenticated; session cookie is set by the server
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /auth/logout:
+    post:
+      tags: [Authentication]
+      summary: End the current session
+      responses:
+        '200':
+          description: Session ended
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+  /auth/me:
+    get:
+      tags: [Authentication]
+      summary: Get the authenticated account and active context
+      responses:
+        '200':
+          description: Current account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /auth/forgot-password:
+    post:
+      tags: [Authentication]
+      summary: Request password recovery
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        '202':
+          description: Request accepted without revealing whether the account exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+  /auth/reset-password:
+    post:
+      tags: [Authentication]
+      summary: Reset password using a recovery token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, newPassword]
+              properties:
+                token: { type: string }
+                newPassword: { type: string, format: password, minLength: 8 }
+      responses:
+        '200':
+          description: Password reset
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /users/me:
+    get:
+      tags: [Users]
+      summary: Get the current user's profile
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+    patch:
+      tags: [Users]
+      summary: Update the current user's editable profile fields
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserProfileUpdate'
+      responses:
+        '200':
+          description: Profile updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /users/me/organizations:
+    get:
+      tags: [Users]
+      summary: List organizations the current user belongs to
+      responses:
+        '200':
+          description: Organization memberships
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationMembershipList'
+  /organizations:
+    get:
+      tags: [Organizations]
+      summary: List public verified organizations
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: category
+          in: query
+          schema: { $ref: '#/components/schemas/OrganizationCategory' }
+      responses:
+        '200':
+          description: Public organization directory
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationList'
+    post:
+      tags: [Organizations]
+      summary: Create an organization for the authenticated user
+      description: Creates an organization and its initial owner membership. Ownership is singular.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationCreateInput'
+      responses:
+        '201':
+          description: Organization created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationResponse'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /organizations/{organizationId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags: [Organizations]
+      summary: Get an organization
+      description: Public callers can access public profile data for verified organizations. Members may access authorized private fields.
+      security: []
+      responses:
+        '200':
+          description: Organization details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Organizations]
+      summary: Update organization profile
+      description: Requires an authorized organization role. Verification status cannot be changed through this endpoint.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationUpdateInput'
+      responses:
+        '200':
+          description: Organization updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /organizations/{organizationId}/members:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags: [Organizations]
+      summary: List organization members
+      responses:
+        '200':
+          description: Membership list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationMembershipList'
+    post:
+      tags: [Organizations]
+      summary: Invite or add an organization member
+      description: Owner or Administrator only. The organization has exactly one Owner.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email: { type: string, format: email }
+                role: { $ref: '#/components/schemas/OrganizationRole' }
+      responses:
+        '201':
+          description: Membership created or invitation initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /organizations/{organizationId}/verification:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags: [Verification]
+      summary: Get the organization's verification application and status
+      responses:
+        '200':
+          description: Verification application
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationResponse'
+    post:
+      tags: [Verification]
+      summary: Submit the organization's verification application
+      description: Creates the initial application. Subsequent corrections update the same application and preserve revision history.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerificationSubmission'
+      responses:
+        '201':
+          description: Application submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationResponse'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /organizations/{organizationId}/verification/resubmit:
+    post:
+      tags: [Verification]
+      summary: Resubmit a returned verification application
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerificationSubmission'
+      responses:
+        '200':
+          description: Existing application resubmitted with a new revision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationResponse'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /events:
+    get:
+      tags: [Events]
+      summary: Discover public events
+      description: Returns published events that are publicly discoverable.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: category
+          in: query
+          schema: { $ref: '#/components/schemas/EventCategory' }
+        - name: format
+          in: query
+          schema: { $ref: '#/components/schemas/EventFormat' }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Public event results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventList'
+  /events/{eventId}:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    get:
+      tags: [Events]
+      summary: Get public event details
+      security: []
+      responses:
+        '200':
+          description: Event details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /organizations/{organizationId}/events:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags: [Events]
+      summary: List events belonging to an organization
+      responses:
+        '200':
+          description: Organization events
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventList'
+    post:
+      tags: [Events]
+      summary: Create an event draft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventCreateInput'
+      responses:
+        '201':
+          description: Draft created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /organizations/{organizationId}/events/{eventId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/EventId'
+    patch:
+      tags: [Events]
+      summary: Update an organization event
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EventCreateInput'
+      responses:
+        '200':
+          description: Event updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    delete:
+      tags: [Events]
+      summary: Delete an unpublished event draft
+      description: Deletion is restricted to drafts and must follow the approved event lifecycle rules.
+      responses:
+        '204':
+          description: Draft deleted
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /organizations/{organizationId}/events/{eventId}/publish:
+    post:
+      tags: [Events]
+      summary: Publish an event
+      description: Only a verified organization with appropriate membership permissions may publish.
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/EventId'
+      responses:
+        '200':
+          description: Event published
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /organizations/{organizationId}/events/{eventId}/cancel:
+    post:
+      tags: [Events]
+      summary: Cancel an event
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/EventId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 2000 }
+      responses:
+        '200':
+          description: Event cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventResponse'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /events/{eventId}/registrations:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    post:
+      tags: [Registrations]
+      summary: Register the authenticated participant for an event
+      description: Individual registration only. The server validates registration window, eligibility, capacity, and event configuration.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                answers:
+                  type: array
+                  items:
+                    type: object
+                    required: [questionId, value]
+                    properties:
+                      questionId: { type: string }
+                      value: {}
+      responses:
+        '201':
+          description: Registration created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationResponse'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /registrations/me:
+    get:
+      tags: [Registrations]
+      summary: List the current participant's registrations
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Participant registrations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationList'
+  /registrations/{registrationId}:
+    parameters:
+      - $ref: '#/components/parameters/RegistrationId'
+    get:
+      tags: [Registrations]
+      summary: Get a registration visible to the current user
+      responses:
+        '200':
+          description: Registration details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /registrations/{registrationId}/approve:
+    post:
+      tags: [Registrations]
+      summary: Approve a pending free registration
+      parameters:
+        - $ref: '#/components/parameters/RegistrationId'
+      responses:
+        '200':
+          description: Registration approved and confirmed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationResponse'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /registrations/{registrationId}/reject:
+    post:
+      tags: [Registrations]
+      summary: Reject a pending free registration
+      parameters:
+        - $ref: '#/components/parameters/RegistrationId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 2000 }
+      responses:
+        '200':
+          description: Registration rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationResponse'
+  /registrations/{registrationId}/cancel:
+    post:
+      tags: [Registrations]
+      summary: Cancel a registration
+      parameters:
+        - $ref: '#/components/parameters/RegistrationId'
+      responses:
+        '200':
+          description: Registration cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationResponse'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /registrations/{registrationId}/ticket:
+    get:
+      tags: [Tickets and Attendance]
+      summary: Get the QR ticket for a confirmed registration
+      parameters:
+        - $ref: '#/components/parameters/RegistrationId'
+      responses:
+        '200':
+          description: Ticket details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketResponse'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /organizations/{organizationId}/events/{eventId}/check-in:
+    post:
+      tags: [Tickets and Attendance]
+      summary: Check in a ticket for an event
+      parameters:
+        - $ref: '#/components/parameters/OrganizationId'
+        - $ref: '#/components/parameters/EventId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [qrToken]
+              properties:
+                qrToken: { type: string }
+      responses:
+        '200':
+          description: Attendance recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+        '409':
+          description: Ticket already used or not valid for this event
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /registrations/{registrationId}/payment/checkout:
+    post:
+      tags: [Payments]
+      summary: Initiate Chapa checkout for a paid registration
+      parameters:
+        - $ref: '#/components/parameters/RegistrationId'
+      responses:
+        '201':
+          description: Checkout initialized; payment remains unconfirmed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutResponse'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /payments/{paymentId}:
+    get:
+      tags: [Payments]
+      summary: Get payment status visible to the authorized user
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+      responses:
+        '200':
+          description: Payment status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+  /payments/{paymentId}/verify:
+    post:
+      tags: [Payments]
+      summary: Request server-side verification of a payment
+      description: The server verifies the transaction with Chapa and checks amount and currency. A client redirect is never proof of payment.
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+      responses:
+        '200':
+          description: Current verified payment result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /payments/webhooks/chapa:
+    post:
+      tags: [Payments]
+      summary: Receive a Chapa payment webhook
+      description: Provider-authenticated webhook. Verify authenticity, validate transaction details, and process idempotently.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Webhook accepted or safely acknowledged
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /organizations/{organizationId}/announcements:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+    get:
+      tags: [Announcements]
+      summary: List organization announcements
+      responses:
+        '200':
+          description: Announcements
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnouncementList'
+    post:
+      tags: [Announcements]
+      summary: Publish an announcement to relevant event participants
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [eventId, title, message]
+              properties:
+                eventId: { type: string }
+                title: { type: string, maxLength: 200 }
+                message: { type: string, maxLength: 5000 }
+      responses:
+        '201':
+          description: Announcement created and delivery initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+  /notifications:
+    get:
+      tags: [Notifications]
+      summary: List persisted notifications for the current user
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: unreadOnly
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Notifications
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationList'
+  /notifications/{notificationId}/read:
+    patch:
+      tags: [Notifications]
+      summary: Mark a notification as read
+      parameters:
+        - name: notificationId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Notification updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+  /admin/dashboard:
+    get:
+      tags: [Administration]
+      summary: Get platform administration dashboard metrics
+      responses:
+        '200':
+          description: Platform overview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+  /admin/verifications:
+    get:
+      tags: [Administration, Verification]
+      summary: List organization verification applications
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/VerificationStatus' }
+      responses:
+        '200':
+          description: Verification applications
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationList'
+  /admin/verifications/{applicationId}/approve:
+    post:
+      tags: [Administration, Verification]
+      summary: Approve an organization verification application
+      parameters:
+        - name: applicationId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Application approved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationResponse'
+  /admin/verifications/{applicationId}/return-for-correction:
+    post:
+      tags: [Administration, Verification]
+      summary: Return an application for correction
+      parameters:
+        - name: applicationId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [feedback]
+              properties:
+                feedback: { type: string, minLength: 1, maxLength: 5000 }
+      responses:
+        '200':
+          description: Application returned; original application identity is preserved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationResponse'
+  /admin/verifications/{applicationId}/reject:
+    post:
+      tags: [Administration, Verification]
+      summary: Reject an organization verification application
+      parameters:
+        - name: applicationId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 5000 }
+      responses:
+        '200':
+          description: Application rejected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationResponse'
+  /admin/organizations:
+    get:
+      tags: [Administration]
+      summary: Browse organizations across the platform
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: search
+          in: query
+          schema: { type: string }
+        - name: verificationStatus
+          in: query
+          schema: { $ref: '#/components/schemas/VerificationStatus' }
+      responses:
+        '200':
+          description: Organizations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationList'
+  /admin/users:
+    get:
+      tags: [Administration]
+      summary: Browse user accounts across the platform
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: search
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Users
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserList'
+  /admin/events:
+    get:
+      tags: [Administration]
+      summary: Browse events across the platform
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/EventStatus' }
+      responses:
+        '200':
+          description: Events
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventList'
+  /admin/settings:
+    get:
+      tags: [Administration]
+      summary: Read platform settings and integration readiness
+      responses:
+        '200':
+          description: Safe, non-secret platform settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+  /ai/event-description:
+    post:
+      tags: [AI]
+      summary: Generate a draft event description
+      description: Output is a draft only and requires human review. The model must not invent event facts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [eventFacts]
+              properties:
+                eventFacts:
+                  type: object
+                  additionalProperties: true
+      responses:
+        '200':
+          description: Suggested description
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+  /ai/event-discovery:
+    post:
+      tags: [AI]
+      summary: Discover relevant published events
+      description: Recommendations must be grounded in actual public event records.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query: { type: string, minLength: 1, maxLength: 2000 }
+      responses:
+        '200':
+          description: Grounded event recommendations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+  /ai/faq:
+    post:
+      tags: [AI]
+      summary: Answer a platform or event FAQ
+      description: Answers are grounded in approved documentation and public event context. Private data must not be exposed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question: { type: string, minLength: 1, maxLength: 2000 }
+                eventId: { type: string }
+      responses:
+        '200':
+          description: Grounded FAQ answer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: ethioConnectSession
+      description: Secure, HttpOnly, SameSite session cookie. Exact cookie name and session strategy are finalized during implementation.
+  parameters:
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: pageSize
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    OrganizationId:
+      name: organizationId
+      in: path
+      required: true
+      schema: { type: string }
+    EventId:
+      name: eventId
+      in: path
+      required: true
+      schema: { type: string }
+    RegistrationId:
+      name: registrationId
+      in: path
+      required: true
+      schema: { type: string }
+    PaymentId:
+      name: paymentId
+      in: path
+      required: true
+      schema: { type: string }
+  responses:
+    ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Authentication or provider verification required
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Authenticated caller lacks permission
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Resource not found or not visible to caller
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: Request conflicts with current resource state or business rules
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    ApiResponse:
+      type: object
+      required: [success, message]
+      properties:
+        success: { type: boolean }
+        message: { type: string }
+        data: {}
+        meta:
+          type: object
+          additionalProperties: true
+    Error:
+      type: object
+      required: [success, message, code]
+      properties:
+        success: { const: false }
+        message: { type: string }
+        code: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              message: { type: string }
+    ParticipantRegistrationInput:
+      type: object
+      required: [name, email, password]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        email: { type: string, format: email }
+        password: { type: string, format: password, minLength: 8 }
+    OrganizationRegistrationInput:
+      type: object
+      required: [ownerName, email, password, organizationName, category]
+      properties:
+        ownerName: { type: string, minLength: 2, maxLength: 120 }
+        email: { type: string, format: email }
+        password: { type: string, format: password, minLength: 8 }
+        organizationName: { type: string, minLength: 2, maxLength: 200 }
+        category: { $ref: '#/components/schemas/OrganizationCategory' }
+    UserProfileUpdate:
+      type: object
+      properties:
+        name: { type: string, minLength: 2, maxLength: 120 }
+        phone: { type: string, maxLength: 40 }
+        avatarUrl: { type: string, format: uri }
+    User:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        email: { type: string, format: email }
+        emailVerifiedAt: { type: [string, 'null'], format: date-time }
+        avatarUrl: { type: [string, 'null'], format: uri }
+        createdAt: { type: string, format: date-time }
+    UserResponse:
+      allOf:
+        - $ref: '#/components/schemas/ApiResponse'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/User' }
+    UserList:
+      allOf:
+        - $ref: '#/components/schemas/ApiResponse'
+        - type: object
+          properties:
+            data:
+              type: array
+              items: { $ref: '#/components/schemas/User' }
+    OrganizationCategory:
+      type: string
+      enum: [university, college, government, ngo, nonprofit, training_center, company, community_organization, association, other]
+    OrganizationRole:
+      type: string
+      enum: [OWNER, ADMINISTRATOR, EVENT_MANAGER, FINANCE_MANAGER, PARTICIPANT_COORDINATOR]
+    Organization:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        category: { $ref: '#/components/schemas/OrganizationCategory' }
+        description: { type: [string, 'null'] }
+        logoUrl: { type: [string, 'null'], format: uri }
+        verificationStatus: { $ref: '#/components/schemas/VerificationStatus' }
+        createdAt: { type: string, format: date-time }
+    OrganizationCreateInput:
+      type: object
+      required: [name, category]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 200 }
+        category: { $ref: '#/components/schemas/OrganizationCategory' }
+        description: { type: string, maxLength: 5000 }
+        contactEmail: { type: string, format: email }
+        phone: { type: string, maxLength: 40 }
+    OrganizationUpdateInput:
+      allOf:
+        - $ref: '#/components/schemas/OrganizationCreateInput'
+    OrganizationResponse:
+      allOf:
+        - $ref: '#/components/schemas/ApiResponse'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/Organization' }
+    OrganizationList:
+      allOf:
+        - $ref: '#/components/schemas/ApiResponse'
+        - type: object
+          properties:
+            data:
+              type: array
+              items: { $ref: '#/components/schemas/Organization' }
+    OrganizationMembership:
+      type: object
+      properties:
+        id: { type: string }
+        organization: { $ref: '#/components/schemas/Organization' }
+        role: { $ref: '#/components/schemas/OrganizationRole' }
+        status: { type: string, enum: [active, pending, inactive] }
+    OrganizationMembershipList:
+      allOf:
+        - $ref: '#/components/schemas/ApiResponse'
+        - type: object
+          properties:
+            data:
+              type: array
+              items: { $ref: '#/components/schemas/OrganizationMembership' }
+    VerificationStatus:
+      type: string
+      enum: [not_submitted, pending, returned_for_correction, approved, rejected]
+    VerificationSubmission:
+      type: object
+      required: [organizationType, information, documents]
+      properties:
+        organizationType: { type: string }
+        information:
+          type: object
+          additionalProperties: true
+        documents:
+          type: array
+          items:
+            type: object
+            required: [fileId, documentType]
+            properties:
+              fileId: { type: string }
+              documentType: { type: string }
+    Verification:
+      type: object
+      properties:
+        id: { type: string }
+        organizationId: { type: string }
+        status: { $ref: '#/components/schemas/VerificationStatus' }
+        feedback: { type: [string, 'null'] }
+        revision: { type: integer }
+        submittedAt: { type: [string, 'null'], format: date-time }
+    VerificationResponse:
+      allOf:
+        - $ref: '#/components/schemas/ApiResponse'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/Verification' }
+    VerificationList:
+      allOf:
+        - $ref: '#/components/schemas/ApiResponse'
+        - type: object
+          properties:
+            data:
+              type: array
+              items: { $ref: '#/components/schemas/Verification' }
+    EventCategory:
+      type: string
+      enum: [training, workshop, conference, seminar, other]
+    EventFormat:
+      type: string
+      enum: [physical, online, hybrid]
+    EventStatus:
+      type: string
+      enum: [draft, published, registration_open, registration_closed, completed, cancelled]
+    EventCreateInput:
+      type: object
+      required: [title, description, category, format, startAt, endAt, registrationOpensAt, registrationClosesAt, pricing]
+      properties:
+        title: { type: string, minLength: 3, maxLength: 200 }
+        description: { type: string, maxLength: 20000 }
+        objectives:
+          type: array
+          items: { type: string }
+        category: { $ref: '#/components/schemas/EventCategory' }
+        format: { $ref: '#/components/schemas/EventFormat' }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        timezone: { type: string, default: Africa/Addis_Ababa }
+        venue:
+          type: [object, 'null']
+          additionalProperties: true
+        onlineAccess:
+          type: [object, 'null']
+          additionalProperties: true
+        capacity:
+          type: [integer, 'null']
+          minimum: 1
+          description: Null represents unlimited capacity.
+        registrationOpensAt: { type: string, format: date-time }
+        registrationClosesAt: { type: string, format: date-time }
+        pricing:
+          type: object
+          required: [type]
+          properties:
+            type: { type: string, enum: [free, paid] }
+            amount: { type: [number, 'null'], minimum: 0 }
+            currency: { type: string, const: ETB }
+        freeApprovalMode:
+          type: [string, 'null']
+          enum: [automatic, manual, null]
+        registrationQuestions:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+    Event:
+      type: object
+      properties:
+        id: { type: string }
+        organizationId: { type: string }
+        title: { type: string }
+        description: { type: string }
+        category: { $ref: '#/components/schemas/EventCategory' }
+        format: { $ref: '#/components/schemas/EventFormat' }
+        status: { $ref: '#/components/schemas/EventStatus' }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        timezone: { type: string }
+        capacity: { type: [integer, 'null'] }
+        createdAt: { type: string, format: date-time }
+    EventResponse:
+      allOf:
+        - $ref: '#/components/schemas/ApiResponse'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/Event' }
+    EventList:
+      allOf:
+        - $ref: '#/components/schemas/ApiResponse'
+        - type: object
+          properties:
+            data:
+              type: array
+              items: { $ref: '#/components/schemas/Event' }
+    RegistrationStatus:
+      type: string
+      enum: [pending_approval, pending_payment, confirmed, rejected, cancelled, expired]
+    RegistrationResponse:
+      allOf:
+        - $ref: '#/components/schemas/ApiResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                id: { type: string }
+                eventId: { type: string }
+                status: { $ref: '#/components/schemas/RegistrationStatus' }
+                submittedAt: { type: string, format: date-time }
+    RegistrationList:
+      allOf:
+        - $ref: '#/components/schemas/ApiResponse'
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                type: object
+                properties:
+                  id: { type: string }
+                  eventId: { type: string }
+                  status: { $ref: '#/components/schemas/RegistrationStatus' }
+    TicketResponse:
+      allOf:
+        - $ref: '#/components/schemas/ApiResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                ticketId: { type: string }
+                qrToken: { type: string }
+                eventId: { type: string }
+                registrationId: { type: string }
+                status: { type: string, enum: [valid, checked_in, revoked] }
+    CheckoutResponse:
+      allOf:
+        - $ref: '#/components/schemas/ApiResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                paymentId: { type: string }
+                checkoutUrl: { type: string, format: uri }
+                status: { type: string, enum: [pending, verified, failed, expired] }
+                expiresAt: { type: string, format: date-time }
+    PaymentResponse:
+      allOf:
+        - $ref: '#/components/schemas/ApiResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                id: { type: string }
+                registrationId: { type: string }
+                provider: { type: string, const: chapa }
+                amount: { type: number }
+                currency: { type: string, const: ETB }
+                status: { type: string, enum: [pending, verified, failed, expired] }
+                verifiedAt: { type: [string, 'null'], format: date-time }
+    AnnouncementList:
+      $ref: '#/components/schemas/ApiResponse'
+    NotificationList:
+      allOf:
+        - $ref: '#/components/schemas/ApiResponse'
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                type: object
+                properties:
+                  id: { type: string }
+                  type: { type: string }
+                  title: { type: string }
+                  message: { type: string }
+                  readAt: { type: [string, 'null'], format: date-time }
+                  createdAt: { type: string, format: date-time }
